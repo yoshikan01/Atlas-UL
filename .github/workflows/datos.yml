@@ -3,7 +3,7 @@ name: Actualizar datos
 on:
   schedule:
     - cron: "17 11 * * *"   # todos los días, 5:17 a. m. hora del centro de México
-  workflow_dispatch:          # botón "Run workflow" para actualizar a mano
+  workflow_dispatch:          # botón "Run workflow" (pestaña Actions) para actualizar a mano
   push:
     branches: [main]
     paths:
