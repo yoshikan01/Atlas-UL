@@ -329,6 +329,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
 /* ===================== CONFIGURACIÓN ===================== */
 const CONFIG = {
   FIREBASE_DB: 'https://w-d5a75-default-rtdb.firebaseio.com', // contador de uso (nodo "estadisticas")
+  DATA_URL: 'https://raw.githubusercontent.com/yoshikan01/atlas-ul/main/data/', // datos de INEGI y Banxico que GitHub actualiza cada día (sin tokens en la página)
   PROXY_URL: '', // intermediario de Google Apps Script (guarda los tokens de INEGI y Banxico)
   INEGI_TOKEN: '',      // token gratuito: https://www.inegi.org.mx/app/desarrolladores/generatoken/Usuarios/token_Verify
   BANXICO_TOKEN: '',    // token gratuito: https://www.banxico.org.mx/SieAPIRest/service/v1/token
@@ -1226,6 +1227,7 @@ function renderStates(){
    <div id="esout"></div></div>`;
   $('#essrc').querySelectorAll('button').forEach(b=>{b.classList.toggle('on',b.dataset.s===es.src);b.onclick=()=>{es.src=b.dataset.s;renderStates()}});
   if(es.src==='inegi')inegiSearchUI();
+  if(inegiFiles()){const m=$('#esinegi');if(m)m.style.display='none';if(es.src==='inegi'&&!INEGI_READY.some(x=>x[0]===es.inegiId)){es.inegiId='1002000001';es.inegiName='Población total';es.fuente='BISE'}}
   if(es.src==='inegi'){$('#esgo').onclick=()=>{es.inegiId=$('#esid').value.trim();es.inegiName=$('#esname').value.trim()||es.inegiId;es.fuente=$('#esfu').value;loadStates()}}
   loadStates();
 }
@@ -1234,22 +1236,23 @@ async function loadStates(){
   if(es.src==='censo'){
     out.innerHTML='<div class="msg">Consultando la población más reciente en el INEGI…</div>';
     let res=null;
-    if(hasInegi()){try{res=(await viaCache('inegi_1002000001_BISE',async()=>{const first=await inegiState('1002000001','09','BISE');if(!first)throw new Error('sin datos');
+    if(hasInegi()){try{res=(await viaCache('inegi_1002000001_BISE',async()=>{if(inegiFiles())return await inegiFromFile('1002000001');const first=await inegiState('1002000001','09','BISE');if(!first)throw new Error('sin datos');
       const r=(await Promise.all(Object.keys(MX_NAMES).sort().map(c=>c==='09'?first:inegiState('1002000001',c,'BISE')))).filter(Boolean);if(r.length<30)throw new Error('incompleto');return r})).d}catch(e){res=null}}
     if(view!=='estados'||es.src!=='censo')return;
-    if(res&&res.length>=30){es.rows=res;const y=Math.max(...res.map(r=>+r.y||0));es.title='Población total, '+y;es.src2='INEGI, Banco de Indicadores (BISE), indicador 1002000001'}
+    if(res&&res.length>=30){es.rows=res;const y=Math.max(...res.map(r=>+r.y||0));es.title='Población total, '+y;es.src2='INEGI, Banco de Indicadores (BISE), indicador 1002000001'+(DATA_UPD.inegi_1002000001?' · actualizado el '+new Date(DATA_UPD.inegi_1002000001).toLocaleDateString('es-MX'):'')}
     else{es.rows=Object.entries(CENSO2020).map(([cve,v])=>({id:cve,name:MX_NAMES[cve],v,y:2020}));es.title='Población total, 2020';es.src2='INEGI, Censo de Población y Vivienda 2020 (no se pudo consultar el dato más reciente)'}
     drawStates();return}
   if(!hasInegi()){out.innerHTML=`<div class="cfg">Para consultar indicadores del INEGI se necesita un <b>token gratuito</b>. Solicítalo en <a href="https://www.inegi.org.mx/app/desarrolladores/generatoken/Usuarios/token_Verify" target="_blank" rel="noopener">inegi.org.mx</a> y pégalo en <code>CONFIG.INEGI_TOKEN</code> al inicio del archivo. Mientras tanto puedes usar la población del Censo 2020.</div>`;return}
   out.innerHTML='<div class="msg">Consultando las 32 entidades en el INEGI…</div>';
   let res=[];
   try{res=(await viaCache('inegi_'+es.inegiId+'_'+es.fuente,async()=>{
+    if(inegiFiles())return await inegiFromFile(es.inegiId);
     const first=await inegiState(es.inegiId,'09',es.fuente);if(!first)throw new Error('sin datos');
     const r=(await Promise.all(Object.keys(MX_NAMES).sort().map(c=>c==='09'?first:inegiState(es.inegiId,c,es.fuente)))).filter(Boolean);
     if(!r.length)throw new Error('sin datos');return r})).d}catch(e){res=[]}
   if(view!=='estados')return;
   if(!res.length){out.innerHTML=`<div class="cfg">El INEGI no devolvió datos por entidad para la clave <b>${esc(es.inegiId)}</b>. Revisa que el indicador tenga desglose estatal, que el token sea válido y que el banco (BISE/BIE) sea el correcto. Si el navegador bloquea la consulta (CORS), se necesitará un intermediario en el servidor.</div>`;return}
-  es.rows=res;es.title=es.inegiName;es.src2='INEGI, Banco de Indicadores ('+es.fuente+'), indicador '+es.inegiId;drawStates();
+  es.rows=res;es.title=es.inegiName;es.src2='INEGI, Banco de Indicadores ('+es.fuente+'), indicador '+es.inegiId+(DATA_UPD['inegi_'+es.inegiId]?' · actualizado el '+new Date(DATA_UPD['inegi_'+es.inegiId]).toLocaleDateString('es-MX'):'');drawStates();
 }
 function drawStates(){
   const out=$('#esout'),rows=[...es.rows].sort((a,b)=>b.v-a.v);rows.forEach((r,i)=>r.pos=i+1);
@@ -1285,7 +1288,7 @@ function renderBanxico(){
 const bxData={};
 async function loadBx(id,name,freq,pct){
   const end=new Date(),ini=new Date();ini.setFullYear(end.getFullYear()-bx.range);const d=x=>x.toISOString().slice(0,10);
-  try{const {d:pts}=await viaCache('bx_'+id+'_'+bx.range,async()=>{const r=await apiFetch('banxico',`series/${id}/datos/${d(ini)}/${d(end)}`);
+  try{const {d:pts}=await viaCache('bx_'+id+'_'+bx.range,async()=>{if(bxFiles())return await bxFromFile(id,d(ini));const r=await apiFetch('banxico',`series/${id}/datos/${d(ini)}/${d(end)}`);
     if(!r.ok){const t=await r.text().catch(()=>'');throw new Error(/token/i.test(t)?'TOKEN':'HTTP '+r.status)}const j=await r.json();
     return (j.bmx?.series?.[0]?.datos||[]).map(x=>{const [dd,mm,yy]=x.fecha.split('/');return {f:`${yy}-${mm}-${dd}`,v:parseFloat(String(x.dato).replace(/,/g,''))}}).filter(p=>!isNaN(p.v))});
     if(view!=='banxico')return;bxData[id]={name,pts};
@@ -1296,7 +1299,7 @@ async function loadBx(id,name,freq,pct){
     extra.push(new Chart($('#bxc_'+id),{type:'line',data:{labels:sp.map(p=>p.f),datasets:[{label:name,data:sp.map(p=>p.v),borderColor:c0,backgroundColor:c0+'18',fill:true,pointRadius:0,borderWidth:1.6,tension:.15}]},
       options:{responsive:true,maintainAspectRatio:false,interaction:{mode:'index',intersect:false},plugins:{legend:{display:false}},scales:{x:{ticks:{maxTicksLimit:6},grid:{display:false}},y:{ticks:{callback:v=>pct?v+' %':v}}}}}));
   }catch(e){const el=$('#bxv_'+id);if(!el)return;
-    if(e.message==='TOKEN'){el.innerHTML='<span class="sub">Banxico rechazó el token configurado.</span>';const o=$('#bxout');if(o&&!$('#bxtok'))o.insertAdjacentHTML('afterbegin','<div class="cfg" id="bxtok" style="margin-bottom:12px">Banco de México respondió <b>“Token inválido”</b>. Genera o revisa tu token en <a href="https://www.banxico.org.mx/SieAPIRest/service/v1/token" target="_blank" rel="noopener">banxico.org.mx</a> y ponlo '+(CONFIG.PROXY_URL?'en las propiedades del script de Google (<code>BANXICO_TOKEN</code>)':'en <code>CONFIG.BANXICO_TOKEN</code>')+'.</div>')}
+    if(e.message==='TOKEN'){el.innerHTML='<span class="sub">Banxico rechazó el token configurado.</span>';const o=$('#bxout');if(o&&!$('#bxtok'))o.insertAdjacentHTML('afterbegin','<div class="cfg" id="bxtok" style="margin-bottom:12px">Banco de México respondió <b>“Token inválido”</b>. Genera o revisa tu token en <a href="https://www.banxico.org.mx/SieAPIRest/service/v1/token" target="_blank" rel="noopener">banxico.org.mx</a> y ponlo '+(bxFiles()?'como secreto <code>BANXICO_TOKEN</code> en GitHub (Settings → Secrets and variables → Actions)':CONFIG.PROXY_URL?'en las propiedades del script de Google (<code>BANXICO_TOKEN</code>)':'en <code>CONFIG.BANXICO_TOKEN</code>')+'.</div>')}
     else el.innerHTML=`<span class="sub">No disponible (${esc(e.message)}).</span>`}
 }
 function bxExport(id){const d=bxData[id];if(!d)return;exportXLSX([['Fecha',d.name],...d.pts.map(p=>[p.f,p.v]),...sourceRows(null,'Fuente: Banco de México, SIE, serie '+id)],safeName(d.name))}
@@ -1825,6 +1828,7 @@ function inegiSearchUI(){
     r.querySelectorAll('a[data-id]').forEach(a=>a.onclick=()=>{es.inegiId=a.dataset.id;es.inegiName=a.dataset.n.slice(0,120);const i1=$('#esid'),i2=$('#esname');if(i1)i1.value=es.inegiId;if(i2)i2.value=es.inegiName;r.innerHTML='';loadStates()})};
   $('#iq').oninput=e=>{clearTimeout(t);t=setTimeout(()=>run(e.target.value),300)};
   el.querySelectorAll('.sugb[data-s]').forEach(b=>b.onclick=()=>{$('#iq').value=b.dataset.s;run(b.dataset.s)});
+  if(inegiFiles()){const ps=el.querySelectorAll('.apanel');if(ps[1])ps[1].remove();}
 }
 
 
@@ -1845,13 +1849,13 @@ async function runHealth(force){
 async function checkSources(){
   const T=async u=>{try{const r=await Promise.race([typeof u==='function'?u():fetch(u),new Promise((_,j)=>setTimeout(()=>j(new Error('tiempo agotado')),12000))]);const t=await r.text();return {ok:r.ok,st:r.status,t}}catch(e){return {ok:false,st:0,t:String(e.message||e)}}};
   const L=[['Banco Mundial',`${API}/country/MEX/indicator/SP.POP.TOTL?format=json&mrnev=1`],
-    [CONFIG.PROXY_URL?'INEGI (vía intermediario)':'INEGI',()=>apiFetch('inegi','INDICATOR/1002000001/es/00/true/BISE/2.0')],
-    [CONFIG.PROXY_URL?'Banco de México (vía intermediario)':'Banco de México',()=>apiFetch('banxico','series/SF43718/datos/oportuno')],
+    inegiFiles()?['INEGI (datos diarios de GitHub)',()=>fileStatus('inegi')]:[CONFIG.PROXY_URL?'INEGI (vía intermediario)':'INEGI',()=>apiFetch('inegi','INDICATOR/1002000001/es/00/true/BISE/2.0')],
+    bxFiles()?['Banco de México (datos diarios de GitHub)',()=>fileStatus('banxico')]:[CONFIG.PROXY_URL?'Banco de México (vía intermediario)':'Banco de México',()=>apiFetch('banxico','series/SF43718/datos/oportuno')],
     ['FMI (vía DBnomics)','https://api.db.nomics.world/v22/series/IMF/WEO:latest/MEX.NGDP_RPCH.pcent_change?observations=1'],
     ['Firebase (uso y actividades)',`${CONFIG.FIREBASE_DB}/estadisticas/uso/total.json`]];
   const res=await Promise.all(L.map(async([n,u])=>[n,await T(u)]));
   return res.map(([n,r])=>{let msg='Funciona';
-    if(!r.ok){if(/token/i.test(r.t))msg=CONFIG.PROXY_URL?'Token inválido: revísalo en las propiedades del script de Google':'Token inválido: revisa CONFIG.BANXICO_TOKEN';else if(/INEGI/.test(n)&&!hasInegi()||/Banco/.test(n)&&!hasBanxico())msg='Falta configurar el intermediario (CONFIG.PROXY_URL)';else if(r.st===401||/Permission denied/i.test(r.t))msg='Sin permiso: faltan las reglas de Firebase para "estadisticas"';else if(r.st===0)msg='Bloqueada por el navegador o sin conexión ('+r.t+')';else msg='Error HTTP '+r.st}
+    if(!r.ok){if(r.t.startsWith('MSG:'))msg=r.t.slice(4);else if(/token/i.test(r.t))msg=CONFIG.PROXY_URL?'Token inválido: revísalo en las propiedades del script de Google':'Token inválido: revisa CONFIG.BANXICO_TOKEN';else if(/INEGI/.test(n)&&!hasInegi()||/Banco/.test(n)&&!hasBanxico())msg='Falta configurar el intermediario (CONFIG.PROXY_URL)';else if(r.st===401||/Permission denied/i.test(r.t))msg='Sin permiso: faltan las reglas de Firebase para "estadisticas"';else if(r.st===0)msg='Bloqueada por el navegador o sin conexión ('+r.t+')';else msg='Error HTTP '+r.st}
     return {n,ok:r.ok,msg}});
 }
 async function renderEstado(){
@@ -1873,7 +1877,7 @@ async function renderEstado(){
 
 
 /* ---------- Consultas a INEGI y Banxico (vía intermediario, sin tokens en la página) ---------- */
-const hasInegi=()=>!!(CONFIG.PROXY_URL||CONFIG.INEGI_TOKEN), hasBanxico=()=>!!(CONFIG.PROXY_URL||CONFIG.BANXICO_TOKEN);
+const hasInegi=()=>!!(CONFIG.DATA_URL||CONFIG.PROXY_URL||CONFIG.INEGI_TOKEN), hasBanxico=()=>!!(CONFIG.DATA_URL||CONFIG.PROXY_URL||CONFIG.BANXICO_TOKEN);
 async function apiFetch(api,path){
   if(CONFIG.PROXY_URL){
     const r=await fetch(`${CONFIG.PROXY_URL}?api=${api}&path=${encodeURIComponent(path)}`);
@@ -1884,6 +1888,30 @@ async function apiFetch(api,path){
   }
   if(api==='inegi')return fetch(`https://www.inegi.org.mx/app/api/indicadores/desarrolladores/jsonxml/${path}/${CONFIG.INEGI_TOKEN}?type=json`);
   return fetch(`https://www.banxico.org.mx/SieAPIRest/service/v1/${path}?token=${encodeURIComponent(CONFIG.BANXICO_TOKEN)}&mediaType=json`);
+}
+
+/* ---------- Datos diarios preparados por GitHub Actions ---------- */
+const inegiFiles=()=>!!CONFIG.DATA_URL&&!CONFIG.PROXY_URL&&!CONFIG.INEGI_TOKEN;
+const bxFiles=()=>!!CONFIG.DATA_URL&&!CONFIG.PROXY_URL&&!CONFIG.BANXICO_TOKEN;
+const dayTag=()=>new Date().toISOString().slice(0,10);
+async function dataJSON(p){const r=await fetch(`${CONFIG.DATA_URL}${p}?d=${dayTag()}`);if(!r.ok)throw new Error(r.status===404?'Aún no hay datos (la tarea diaria de GitHub no ha corrido)':'HTTP '+r.status);return r.json()}
+let DATA_UPD={};
+async function inegiFromFile(id){
+  const j=await dataJSON(`inegi/${id}.json`);DATA_UPD['inegi_'+id]=j.actualizado;
+  const rows=(j.rows||[]).map(r=>({id:r.id,name:MX_NAMES[r.id]||r.id,v:r.v,y:r.y}));
+  if(rows.length<30)throw new Error('incompleto');return rows;
+}
+async function bxFromFile(id,desde){
+  const j=await dataJSON(`banxico/${id}.json`);DATA_UPD['bx_'+id]=j.actualizado;
+  const pts=(j.pts||[]).filter(p=>p[0]>=desde).map(p=>({f:p[0],v:p[1]}));
+  if(!pts.length)throw new Error('sin datos');return pts;
+}
+async function fileStatus(src){
+  try{const j=await dataJSON('estado.json'),e=j[src]||{},age=(Date.now()-Date.parse(j.actualizado))/864e5,upd=new Date(j.actualizado).toLocaleDateString('es-MX');
+    if(!e.ok)return new Response('MSG:'+(e.error==='token'?'Token inválido o ausente: revisa el secreto en GitHub':e.error==='sin_token'?'Falta el secreto en GitHub (Settings → Secrets → Actions)':'La última actualización falló ('+(e.error||'error')+')')+` · ${upd}`,{status:503});
+    if(age>3)return new Response(`MSG:Datos sin actualizar desde ${upd}: revisa la tarea “Actualizar datos” en GitHub`,{status:503});
+    return new Response('ok',{status:200});
+  }catch(err){return new Response('MSG:'+err.message,{status:503})}
 }
 /* ---------- Arranque ---------- */
 (async function init(){

@@ -4,6 +4,16 @@ Portal de estadísticas de la **Biblioteca Universidad de la Libertad**: indicad
 
 En línea: https://yoshikan01.github.io/atlas-ul/
 
+## Cómo se actualizan INEGI y Banco de México
+La página **no lleva tokens**. Cada día, la tarea `Actualizar datos` (GitHub Actions) consulta INEGI y Banxico con los tokens guardados como secretos del repositorio y guarda los resultados en `data/`. Atlas UL lee esos archivos.
+
+Secretos necesarios (Settings → Secrets and variables → Actions):
+- `INEGI_TOKEN`
+- `BANXICO_TOKEN`
+
+Para actualizar a mano: pestaña **Actions** → **Actualizar datos** → **Run workflow**.
+
 ## Archivos
 - `index.html`: la aplicación completa (un solo archivo).
-- `intermediario/Code.gs`: script de Google Apps Script que guarda los tokens de INEGI y Banxico. Los tokens **no** están en este repositorio; se configuran como propiedades del script.
+- `scripts/actualizar_datos.py` y `.github/workflows/datos.yml`: actualización diaria de datos.
+- `intermediario/Code.gs`: alternativa con Google Apps Script para consultas en vivo (opcional).
