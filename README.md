@@ -2,7 +2,7 @@
 
 Portal de estadísticas de la **Biblioteca Universidad de la Libertad**: indicadores del Banco Mundial, INEGI, Banco de México y proyecciones del FMI, con gráficas, mapas, tablas descargables, citas en APA, dossiers por carrera y actividades en clase.
 
-En línea: https://yoshikan01.github.io/atlas-ul/
+En línea: https://yoshikan01.github.io/Atlas-UL/
 
 ## Cómo se actualizan INEGI y Banco de México
 La página **no lleva tokens**. Cada día, la tarea `Actualizar datos` (GitHub Actions) consulta INEGI y Banxico con los tokens guardados como secretos del repositorio y guarda los resultados en `data/`. Atlas UL lee esos archivos.
